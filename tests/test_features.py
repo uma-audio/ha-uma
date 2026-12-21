@@ -5,11 +5,13 @@ from dataclasses import replace
 import pytest
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, EntityCategory
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 from py_uma import (
     AckStatus,
     CommandRejected,
     Feature,
     FeatureKind,
+    Quantity,
     SpeakerCatalog,
     SpeakerResult,
 )
@@ -23,6 +25,7 @@ HEATER = Feature(
     False,
     False,
     ("off", "low", "medium", "high"),
+    None,
 )
 BANK = Feature(
     2,
@@ -33,9 +36,18 @@ BANK = Feature(
     False,
     False,
     ("im73d122", "lmd3526b261", "md_lra371"),
+    None,
 )
 TEMPERATURE = Feature(
-    13, "panel_temperature", FeatureKind.NUMBER, "°C", 2, True, False, ()
+    13,
+    "panel_temperature",
+    FeatureKind.NUMBER,
+    "°C",
+    2,
+    True,
+    False,
+    (),
+    Quantity.TEMPERATURE,
 )
 
 
@@ -80,11 +92,12 @@ async def test_sensors(hass, setup_speaker, snapshot, entity_registry, updates):
             key != "uptime",
             not key.startswith("panel_"),
             (),
+            Quantity(device_class),
         )
-        for i, (key, (unit, decimals, _, _)) in enumerate(numbers.items(), 1)
+        for i, (key, (unit, decimals, device_class, _)) in enumerate(numbers.items(), 1)
     ]
     features.extend(
-        Feature(i, key, FeatureKind.TEXT, "", 0, False, True, ())
+        Feature(i, key, FeatureKind.TEXT, "", 0, False, True, (), None)
         for i, key in enumerate(texts, len(features) + 1)
     )
     values = {key: data[3] for key, data in numbers.items()} | texts
@@ -169,17 +182,56 @@ async def test_panel_discovery(hass, setup_speaker, snapshot, updates, client):
 
 
 async def test_new_features(hass, setup_speaker, snapshot):
-    """Keep new keys usable without translations or guessed device classes."""
-    speed = replace(TEMPERATURE, key="fan_speed", unit="%")
+    """Classify untranslated readings by quantity even if units are ambiguous."""
+    speed = replace(TEMPERATURE, key="fan_speed", unit="%", quantity=None)
+    humidity = replace(speed, id=14, key="room_humidity", quantity=Quantity.HUMIDITY)
     mode = replace(HEATER, key="fan_mode", choices=("auto", "manual"))
     await setup_speaker(
-        sample(snapshot, [speed, mode], {"fan_speed": 50.0, "fan_mode": "auto"})
+        sample(
+            snapshot,
+            [speed, humidity, mode],
+            {"fan_speed": 50.0, "room_humidity": 45.0, "fan_mode": "auto"},
+        )
     )
     state = hass.states.get("sensor.kitchen_fan_speed")
     assert state.name == "Kitchen Fan speed"
     assert state.attributes["unit_of_measurement"] == "%"
     assert "device_class" not in state.attributes
+    state = hass.states.get("sensor.kitchen_room_humidity")
+    assert state.name == "Kitchen Room humidity"
+    assert state.attributes["unit_of_measurement"] == "%"
+    assert state.attributes["device_class"] == "humidity"
     assert hass.states.get("select.kitchen_fan_mode").state == "auto"
+
+
+async def test_sensor_catalog_update(
+    hass, setup_speaker, snapshot, entity_registry, updates
+):
+    """Reclassify a probe when a new catalog identifies its quantity."""
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    probe = Feature(13, "probe", FeatureKind.NUMBER, "", 0, False, True, (), None)
+    await setup_speaker(sample(snapshot, [probe], {"probe": 512.0}))
+    entity_id = "sensor.kitchen_probe"
+    original = entity_registry.async_get(entity_id)
+    assert original.original_device_class is None
+    assert original.entity_category == EntityCategory.DIAGNOSTIC
+    assert original.unit_of_measurement is None
+    assert original.options["sensor"]["suggested_display_precision"] == 0
+
+    temperature = replace(TEMPERATURE, key="probe")
+    await updates.put(sample(snapshot, [temperature], {"probe": 20.0}, revision=43))
+    await hass.async_block_till_done()
+    current = entity_registry.async_get(entity_id)
+    assert current.id == original.id
+    assert current.original_device_class == "temperature"
+    assert current.entity_category is None
+    assert current.unit_of_measurement == "°F"
+    assert current.options["sensor"]["suggested_display_precision"] == 2
+    state = hass.states.get(entity_id)
+    assert state.attributes["device_class"] == "temperature"
+    assert state.attributes["state_class"] == "measurement"
+    assert state.attributes["unit_of_measurement"] == "°F"
+    assert float(state.state) == 68
 
 
 async def test_select(hass, setup_speaker, snapshot, updates, client):

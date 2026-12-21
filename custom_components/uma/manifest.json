@@ -12,7 +12,7 @@
   "issue_tracker": "https://github.com/uma-audio/ha-uma/issues",
   "loggers": ["py_uma"],
   "requirements": [
-    "py-uma@https://github.com/uma-audio/py-uma/archive/98c5901b6953d4754aff0effa485c1ac31b354df.zip"
+    "py-uma@https://github.com/uma-audio/py-uma/archive/297b96a6abd55e50c0b41031f35383181510ec8b.zip"
   ],
   "version": "0.1.0",
   "zeroconf": [

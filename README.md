@@ -50,9 +50,14 @@ PCM WAV for announcements.
 
 ## Sensors and controls
 
-The speaker reports which hardware is installed. Supported panels expose
-temperature, humidity, illuminance, a microphone bank selector and a humidity
-sensor heater. Selectors show the setting confirmed by the speaker.
+Uma discovers sensors and controls from the speaker's hardware catalog.
+Home Assistant uses the reported quantity, such as temperature or humidity,
+to classify each reading. Readings with unspecified or unknown quantities keep
+their reported units and appear as generic sensors.
+
+Supported panels expose temperature, humidity, illuminance, a microphone
+bank selector and a humidity sensor heater. Selectors show the setting
+confirmed by the speaker.
 Diagnostics include board temperatures, power, uptime, firmware revisions,
 processor status and network addresses.
 
