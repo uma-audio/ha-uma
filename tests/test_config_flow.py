@@ -7,6 +7,7 @@ from homeassistant.config_entries import SOURCE_USER, SOURCE_ZEROCONF
 from homeassistant.const import CONF_CLIENT_ID, CONF_HOST, CONF_PORT
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
+from homeassistant.loader import async_get_zeroconf
 from py_uma import AckStatus, CommandRejected, Endpoint, NodeUnavailable
 
 from custom_components.uma.const import DOMAIN
@@ -17,6 +18,7 @@ from .conftest import CLIENT_ID, HOST, NODE_ID, PORT
 async def discover(hass, host=HOST, *alternatives, **properties):
     """Advertise a speaker with distinct audio and control ports."""
     address = IPv4Address(host)
+    txt = {"v": "4", "cv": "1", "id": f"{NODE_ID:016x}", "ctl": str(PORT), **properties}
     data = ZeroconfServiceInfo(
         ip_address=address,
         ip_addresses=[
@@ -28,13 +30,7 @@ async def discover(hass, host=HOST, *alternatives, **properties):
         hostname="uma.local.",
         type="_conductor._udp.local.",
         name="Kitchen._conductor._udp.local.",
-        properties={
-            "v": "3",
-            "cv": "1",
-            "id": f"{NODE_ID:016x}",
-            "ctl": str(PORT),
-            **properties,
-        },
+        properties={key: value for key, value in txt.items() if value is not None},
     )
     return await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": SOURCE_ZEROCONF}, data=data
@@ -74,6 +70,12 @@ async def test_user(hass, client, snapshot, updates):
 
 async def test_discovery(hass, client, snapshot, updates):
     """Verify the advertised sender and control port before asking for confirmation."""
+    services = await async_get_zeroconf(hass)
+    assert [
+        item["properties"]
+        for item in services["_conductor._udp.local."]
+        if item["domain"] == DOMAIN
+    ] == [{"v": "4", "cv": "1"}]
     result = await discover(hass, ctl="4567")
     assert result["step_id"] == "discovery_confirm"
     client.connect.assert_awaited_once_with(
@@ -92,8 +94,18 @@ async def test_discovery(hass, client, snapshot, updates):
 @pytest.mark.parametrize(
     "properties",
     [
+        {"v": None},
         {"v": "2"},
+        {"v": "3"},
+        {"v": "04"},
+        {"v": "5"},
+        {"V": "3"},
+        {"cv": None},
         {"cv": "0"},
+        {"cv": "01"},
+        {"cv": "2"},
+        {"CV": "2"},
+        {"Cv": "0", "cV": "1"},
         {"ctl": None},
         {"ctl": "65536"},
         {"ctl": "12.5"},

@@ -12,13 +12,13 @@
   "issue_tracker": "https://github.com/uma-audio/ha-uma/issues",
   "loggers": ["py_uma"],
   "requirements": [
-    "py-uma@https://github.com/uma-audio/py-uma/archive/297b96a6abd55e50c0b41031f35383181510ec8b.zip"
+    "py-uma@https://github.com/uma-audio/py-uma/archive/c98e6e6e028c95307be311cc1be3d214fd7aba2f.zip"
   ],
   "version": "0.1.0",
   "zeroconf": [
     {
       "type": "_conductor._udp.local.",
-      "properties": {"v": "3", "cv": "1"}
+      "properties": {"v": "4", "cv": "1"}
     }
   ]
 }
