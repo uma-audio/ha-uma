@@ -1,0 +1,5 @@
+stop_announcement:
+  target:
+    entity:
+      integration: uma
+      domain: media_player

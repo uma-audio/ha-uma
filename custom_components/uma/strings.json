@@ -1,0 +1,121 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "description": "Enter the IPv4 address or hostname of your Uma speaker.",
+        "data": {
+          "host": "Host",
+          "port": "Control port"
+        }
+      },
+      "discovery_confirm": {
+        "description": "Add {name} at {host} to Home Assistant?"
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not connect to the speaker. Check the address and control port.",
+      "unsupported": "The device does not support native Uma speaker control."
+    },
+    "abort": {
+      "already_configured": "This speaker is already configured.",
+      "invalid_discovery": "The device did not advertise a valid Uma control endpoint.",
+      "cannot_connect": "Could not connect to the speaker. Check the address and control port.",
+      "unsupported": "The device does not support native Uma speaker control."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "esp32_temperature": {
+        "name": "ESP32 temperature"
+      },
+      "stm32_temperature": {
+        "name": "STM32 temperature"
+      },
+      "pcb_temperature": {
+        "name": "PCB temperature"
+      },
+      "amp_temperature": {
+        "name": "AMP temperature"
+      },
+      "usb_c_voltage": {
+        "name": "USB-C voltage"
+      },
+      "amp_voltage": {
+        "name": "Measured amplifier voltage"
+      },
+      "supply_voltage": {
+        "name": "Measured supply voltage"
+      },
+      "usb_pd_current_limit": {
+        "name": "USB PD current limit"
+      },
+      "panel_temperature": {
+        "name": "Panel temperature"
+      },
+      "panel_humidity": {
+        "name": "Panel humidity"
+      },
+      "panel_illuminance": {
+        "name": "Panel illuminance"
+      },
+      "uptime": {
+        "name": "Uptime"
+      },
+      "usb_power_protocol": {
+        "name": "USB power protocol"
+      },
+      "main_firmware_revision": {
+        "name": "Main firmware revision"
+      },
+      "audio_firmware_revision": {
+        "name": "Audio firmware revision"
+      },
+      "audio_processor_status": {
+        "name": "Audio processor status"
+      },
+      "wifi_ip_address": {
+        "name": "Wi-Fi IP address"
+      },
+      "ethernet_ip_address": {
+        "name": "Ethernet IP address"
+      }
+    },
+    "select": {
+      "microphone_bank": {
+        "name": "Microphone bank",
+        "state": {
+          "im73d122": "0 - Infineon IM73D122",
+          "lmd3526b261": "1 - LinkMems LMD3526B261",
+          "md_lra371": "2 - Gettop MD-LRA371"
+        }
+      },
+      "panel_heater": {
+        "name": "Panel humidity sensor heater",
+        "state": {
+          "off": "Off",
+          "low": "Low",
+          "medium": "Medium",
+          "high": "High"
+        }
+      }
+    }
+  },
+  "services": {
+    "stop_announcement": {
+      "name": "Stop announcement",
+      "description": "Stops the announcement on the selected speaker and leaves music playback unchanged."
+    }
+  },
+  "exceptions": {
+    "invalid_media_url": {
+      "message": "Use an HTTP or HTTPS URL or a Home Assistant media source."
+    },
+    "unsupported_media_action": {
+      "message": "The speaker does not support this playback action."
+    },
+    "unsupported_enqueue": {
+      "message": "The speaker does not support queuing media."
+    }
+  }
+}
