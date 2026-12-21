@@ -11,7 +11,17 @@ from homeassistant.components.assist_pipeline import (
     PipelineStage,
 )
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
-from py_uma import MediaKind, MediaState, MediaStatus, NodeUnavailable, VoiceRun
+from homeassistant.exceptions import HomeAssistantError
+from py_uma import (
+    AckStatus,
+    CommandRejected,
+    CommandUncertain,
+    MediaKind,
+    MediaState,
+    MediaStatus,
+    NodeUnavailable,
+    VoiceRun,
+)
 
 from .conftest import NODE_ID
 
@@ -62,6 +72,12 @@ def wake():
     return run
 
 
+async def request_voice_input(hass):
+    await hass.services.async_call(
+        "uma", "request_voice_input", target={"entity_id": SATELLITE}, blocking=True
+    )
+
+
 async def test_dynamic_support_and_privacy(
     hass, setup_speaker, snapshot, panel, updates, client, wakes
 ):
@@ -72,6 +88,8 @@ async def test_dynamic_support_and_privacy(
     await hass.async_block_till_done()
     assert hass.states.get(PRIVACY).state == STATE_ON
     assert hass.states.get(SATELLITE).state == STATE_UNAVAILABLE
+    await request_voice_input(hass)
+    client.request_voice_input.assert_not_called()
     client.listen_voice.assert_not_called()
 
     updates.put_nowait(panel)
@@ -84,19 +102,24 @@ async def test_dynamic_support_and_privacy(
     await hass.async_block_till_done()
     assert hass.states.get(PRIVACY).state == STATE_UNAVAILABLE
     assert hass.states.get(SATELLITE).state == STATE_UNAVAILABLE
+    await request_voice_input(hass)
+    client.request_voice_input.assert_not_called()
 
     updates.put_nowait(panel)
     await hass.async_block_till_done()
     assert client.listen_voice.await_count == 2
 
 
-async def test_voice_capture_and_local_tts(hass, setup_speaker, panel, client, wakes):
+@pytest.mark.parametrize("requested", [False, True])
+async def test_voice_capture_and_local_tts(
+    hass, setup_speaker, panel, client, wakes, requested
+):
     await setup_speaker(panel)
     run = wake()
     url = "http://192.0.2.2:8123/api/tts_proxy/reply.wav"
 
     async def pipeline(hass, *, event_callback, stt_stream, **kwargs):
-        assert kwargs["wake_word_phrase"] == run.wake_word
+        assert kwargs["wake_word_phrase"] == (None if requested else "Hey Jarvis")
         assert kwargs["start_stage"] is PipelineStage.STT
         assert kwargs["end_stage"] is PipelineStage.TTS
         assert kwargs["satellite_id"] == SATELLITE
@@ -130,12 +153,45 @@ async def test_voice_capture_and_local_tts(hass, setup_speaker, panel, client, w
 
     client.media_status.side_effect = finished
     with patch(PIPELINE, pipeline):
-        wakes.put_nowait(run)
+        if requested:
+            run.wake_word = ""
+            client.request_voice_input.side_effect = lambda node_id: wakes.put_nowait(
+                run
+            )
+            await request_voice_input(hass)
+            client.request_voice_input.assert_awaited_once_with(NODE_ID)
+            client.listen_voice.assert_awaited_once()
+        else:
+            wakes.put_nowait(run)
+            client.request_voice_input.assert_not_called()
         await asyncio.wait_for(wakes.join(), 2)
 
     client.media_status.assert_awaited_once()
     client.stop_media.assert_not_called()
     assert hass.states.get(SATELLITE).state == "idle"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        CommandRejected(
+            NODE_ID, AckStatus.FAILED, detail="Speaker rejected voice input"
+        ),
+        CommandUncertain(NODE_ID, detail="Voice input request timed out"),
+        NodeUnavailable(NODE_ID),
+    ],
+)
+async def test_request_failure_does_not_start_assist(
+    hass, setup_speaker, panel, client, wakes, error
+):
+    await setup_speaker(panel)
+    client.request_voice_input.side_effect = error
+    with patch(PIPELINE) as pipeline:
+        with pytest.raises(HomeAssistantError, match=str(error)):
+            await request_voice_input(hass)
+        pipeline.assert_not_called()
+    assert hass.states.get(SATELLITE).state == "idle"
+    client.request_voice_input.assert_awaited_once_with(NODE_ID)
 
 
 @pytest.mark.parametrize("cause", ["private", "unavailable", "unload"])

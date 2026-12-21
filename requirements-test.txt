@@ -7,5 +7,5 @@ home-assistant-intents==2026.10.6
 mutagen==1.48.1
 pymicro-vad==1.0.1
 pyspeex-noise==1.0.2
-py-uma@https://github.com/uma-audio/py-uma/archive/67794df5343dd3e35ba99fbf17625112c793d75c.zip
+py-uma@https://github.com/uma-audio/py-uma/archive/fcd81562c8cce6cc52cc922de99f56608062449a.zip
 ruff==0.17.8

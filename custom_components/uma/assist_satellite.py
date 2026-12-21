@@ -1,4 +1,4 @@
-"""Run Home Assistant Assist on locally detected Uma wake words."""
+"""Run Home Assistant Assist on local and requested Uma wakes."""
 
 import asyncio
 import logging
@@ -41,7 +41,7 @@ async def async_setup_entry(
 
 
 class UmaSatellite(UmaEntity, AssistSatelliteEntity):
-    """One subscription to the speaker's local wake detector."""
+    """One subscription to the speaker's voice stream."""
 
     _attr_name = None
 
@@ -123,6 +123,14 @@ class UmaSatellite(UmaEntity, AssistSatelliteEntity):
             await asyncio.sleep(delay)
             delay = min(delay * 2, 60)
 
+    async def async_request_voice_input(self) -> None:
+        """Ask the speaker to wake on the existing subscription."""
+        if not self.available:
+            raise HomeAssistantError("Uma voice input is unavailable")
+        await self.async_command(
+            self.coordinator.client.request_voice_input(self.coordinator.node_id)
+        )
+
     async def _on_wake(self, run: VoiceRun) -> None:
         if not self.available:
             return
@@ -130,7 +138,7 @@ class UmaSatellite(UmaEntity, AssistSatelliteEntity):
         self._reply = None
         try:
             await self.async_accept_pipeline_from_satellite(
-                audio_stream=run.audio(), wake_word_phrase=run.wake_word
+                audio_stream=run.audio(), wake_word_phrase=run.wake_word or None
             )
             if self._reply and self.available:
                 await self._play_reply(self._reply)

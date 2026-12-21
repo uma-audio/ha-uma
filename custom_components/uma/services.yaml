@@ -3,3 +3,9 @@ stop_announcement:
     entity:
       integration: uma
       domain: media_player
+
+request_voice_input:
+  target:
+    entity:
+      integration: uma
+      domain: assist_satellite

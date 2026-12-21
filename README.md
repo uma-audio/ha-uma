@@ -62,6 +62,16 @@ voice assistant. The speaker detects the wake word locally. Home Assistant
 receives speech only after accepting the wake, then plays its reply as an
 announcement on that speaker. Voice audio travels unencrypted on your LAN.
 
+To start Assist from an automation without saying the wake word, target the
+speaker's Assist satellite. The action waits up to two seconds for the
+speaker to confirm the wake. A rejection or timeout fails the action.
+
+```yaml
+action: uma.request_voice_input
+target:
+  entity_id: assist_satellite.kitchen
+```
+
 The read-only **Microphone privacy** sensor is on when the physical switch
 mutes the microphones. Assist is unavailable while privacy is on or the switch
 reading is missing. Changing to private also cancels a running conversation.

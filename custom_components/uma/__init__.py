@@ -3,6 +3,7 @@
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import service
 from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN
@@ -22,6 +23,14 @@ PLATFORMS = (
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the media endpoint and services once."""
     async_setup_media(hass)
+    service.async_register_platform_entity_service(
+        hass,
+        DOMAIN,
+        "request_voice_input",
+        entity_domain=Platform.ASSIST_SATELLITE,
+        schema=None,
+        func="async_request_voice_input",
+    )
     return True
 
 

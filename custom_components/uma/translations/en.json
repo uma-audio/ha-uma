@@ -107,6 +107,10 @@
     }
   },
   "services": {
+    "request_voice_input": {
+      "name": "Request voice input",
+      "description": "Asks the selected Uma satellite to listen for a voice command without a wake word."
+    },
     "stop_announcement": {
       "name": "Stop announcement",
       "description": "Stops the announcement on the selected speaker and leaves music playback unchanged."

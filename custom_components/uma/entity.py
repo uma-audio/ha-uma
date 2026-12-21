@@ -4,7 +4,7 @@ from collections.abc import Awaitable
 
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from py_uma import SpeakerResult, UmaError
+from py_uma import UmaError
 
 from .coordinator import UmaCoordinator
 
@@ -23,7 +23,7 @@ class UmaEntity(CoordinatorEntity[UmaCoordinator]):
     async def async_update(self) -> None:
         """The subscription supplies fresh data without polling."""
 
-    async def async_command(self, command: Awaitable[SpeakerResult]) -> None:
+    async def async_command(self, command: Awaitable[object]) -> None:
         """Send a command once and leave applied state to the subscription."""
         try:
             await command
