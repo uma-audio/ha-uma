@@ -1,6 +1,5 @@
 """Test Uma setup through manual addresses and Home Assistant discovery."""
 
-from fnmatch import fnmatchcase
 from ipaddress import IPv4Address, IPv6Address
 
 import pytest
@@ -19,6 +18,7 @@ from .conftest import CLIENT_ID, HOST, NODE_ID, PORT
 async def discover(hass, host=HOST, *alternatives, **properties):
     """Advertise a speaker with distinct audio and control ports."""
     address = IPv4Address(host)
+    txt = {"v": "4", "cv": "1", "id": f"{NODE_ID:016x}", "ctl": str(PORT), **properties}
     data = ZeroconfServiceInfo(
         ip_address=address,
         ip_addresses=[
@@ -30,13 +30,7 @@ async def discover(hass, host=HOST, *alternatives, **properties):
         hostname="uma.local.",
         type="_conductor._udp.local.",
         name="Kitchen._conductor._udp.local.",
-        properties={
-            "v": "3",
-            "cv": "1",
-            "id": f"{NODE_ID:016x}",
-            "ctl": str(PORT),
-            **properties,
-        },
+        properties={key: value for key, value in txt.items() if value is not None},
     )
     return await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": SOURCE_ZEROCONF}, data=data
@@ -74,17 +68,15 @@ async def test_user(hass, client, snapshot, updates):
     await hass.async_block_till_done()
 
 
-@pytest.mark.parametrize("version", ["3", "4"])
-async def test_discovery(hass, client, snapshot, updates, version):
+async def test_discovery(hass, client, snapshot, updates):
     """Verify the advertised sender and control port before asking for confirmation."""
     services = await async_get_zeroconf(hass)
-    assert any(
-        item["domain"] == DOMAIN
-        and item["properties"]["cv"] == "1"
-        and fnmatchcase(version, item["properties"]["v"])
+    assert [
+        item["properties"]
         for item in services["_conductor._udp.local."]
-    )
-    result = await discover(hass, v=version, ctl="4567")
+        if item["domain"] == DOMAIN
+    ] == [{"v": "4", "cv": "1"}]
+    result = await discover(hass, ctl="4567")
     assert result["step_id"] == "discovery_confirm"
     client.connect.assert_awaited_once_with(
         Endpoint(HOST, 4567), expected_node_id=NODE_ID
@@ -102,10 +94,18 @@ async def test_discovery(hass, client, snapshot, updates, version):
 @pytest.mark.parametrize(
     "properties",
     [
+        {"v": None},
         {"v": "2"},
+        {"v": "3"},
+        {"v": "04"},
         {"v": "5"},
-        {"v": "4", "cv": "2"},
+        {"V": "3"},
+        {"cv": None},
         {"cv": "0"},
+        {"cv": "01"},
+        {"cv": "2"},
+        {"CV": "2"},
+        {"Cv": "0", "cV": "1"},
         {"ctl": None},
         {"ctl": "65536"},
         {"ctl": "12.5"},

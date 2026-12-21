@@ -27,10 +27,16 @@ _USER_SCHEMA = probatio.Schema(
 
 def _control_endpoint(properties: dict[str, Any]) -> tuple[int, int] | None:
     """Read the sender ID and control port from a compatible TXT record."""
+    # DNS-SD keys are case-insensitive, but Zeroconf preserves their spelling.
+    for key, value in properties.items():
+        name = key.lower()
+        if name in ("v", "cv") and value != properties.get(name):
+            return None
+
     identity = properties.get("id")
     control = properties.get("ctl")
     if (
-        properties.get("v") not in ("3", "4")
+        properties.get("v") != "4"
         or properties.get("cv") != "1"
         or not isinstance(identity, str)
         or not re.fullmatch(r"[a-fA-F0-9]{16}", identity)

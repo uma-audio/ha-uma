@@ -1,5 +1,5 @@
 pytest-homeassistant-custom-component==0.13.375
 ha-ffmpeg==3.2.2
 habluetooth==7.1.2
-py-uma@https://github.com/uma-audio/py-uma/archive/297b96a6abd55e50c0b41031f35383181510ec8b.zip
+py-uma@https://github.com/uma-audio/py-uma/archive/c98e6e6e028c95307be311cc1be3d214fd7aba2f.zip
 ruff==0.17.8
