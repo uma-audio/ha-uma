@@ -111,7 +111,11 @@ class UmaConfigFlow(ConfigFlow, domain=DOMAIN):
         if entry and entry.source == SOURCE_IGNORE:
             self._abort_if_unique_id_configured()
         if entry and entry.data[CONF_PORT] == port and entry.data[CONF_HOST] in hosts:
-            # Ethernet and Wi-Fi can advertise the same speaker. Keep a working route.
+            if len(hosts) == 1:
+                self._abort_if_unique_id_configured()
+            # A DHCP change can leave the old address cached before the feed times out.
+            current = entry.data[CONF_HOST]
+            hosts.remove(current)
             failed = entry.state in (
                 ConfigEntryState.SETUP_RETRY,
                 ConfigEntryState.SETUP_ERROR,
@@ -119,9 +123,8 @@ class UmaConfigFlow(ConfigFlow, domain=DOMAIN):
                 entry.state is ConfigEntryState.LOADED
                 and not entry.runtime_data.last_update_success
             )
-            if not failed or len(hosts) == 1:
-                self._abort_if_unique_id_configured()
-            hosts.remove(entry.data[CONF_HOST])
+            if not failed:
+                hosts.insert(0, current)
 
         for host in hosts:
             error = await self._async_probe(host, port, node_id)

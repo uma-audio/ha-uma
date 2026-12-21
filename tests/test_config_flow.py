@@ -151,7 +151,9 @@ async def test_change_interface(hass, entry, client, setup_speaker, snapshot, up
     await setup_speaker(snapshot)
     result = await discover(hass, other, HOST)
     assert result["reason"] == "already_configured"
-    assert client.connect.await_count == 1
+    assert client.connect.await_count == 2
+    client.connect.assert_awaited_with(Endpoint(HOST, PORT), expected_node_id=NODE_ID)
+    assert entry.data[CONF_HOST] == HOST
 
     updates.put_nowait(NodeUnavailable(NODE_ID))
     await hass.async_block_till_done()
@@ -160,4 +162,21 @@ async def test_change_interface(hass, entry, client, setup_speaker, snapshot, up
     assert result["reason"] == "already_configured"
     await hass.async_block_till_done()
     assert entry.data[CONF_HOST] == other
+    client.connect.assert_awaited_with(Endpoint(other, PORT), expected_node_id=NODE_ID)
+
+
+async def test_address_change_before_timeout(
+    hass, entry, client, setup_speaker, snapshot, updates
+):
+    """A DHCP change can be announced while the previous address is still cached."""
+    await setup_speaker(snapshot)
+    other = "192.0.2.2"
+    node = client.connect.return_value
+    client.connect.side_effect = [TimeoutError, node, node]
+    updates.put_nowait(snapshot)
+    result = await discover(hass, other, HOST)
+    assert result["reason"] == "already_configured"
+    await hass.async_block_till_done()
+    assert entry.data[CONF_HOST] == other
+    assert client.watch_speaker.call_count == 2
     client.connect.assert_awaited_with(Endpoint(other, PORT), expected_node_id=NODE_ID)
