@@ -10,7 +10,13 @@ from .coordinator import UmaConfigEntry, UmaCoordinator
 from .media import async_setup_media
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-PLATFORMS = (Platform.MEDIA_PLAYER, Platform.SELECT, Platform.SENSOR)
+PLATFORMS = (
+    Platform.ASSIST_SATELLITE,
+    Platform.BINARY_SENSOR,
+    Platform.MEDIA_PLAYER,
+    Platform.SELECT,
+    Platform.SENSOR,
+)
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:

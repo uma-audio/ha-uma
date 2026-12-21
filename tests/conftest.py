@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from homeassistant.const import CONF_CLIENT_ID, CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
 from py_uma import (
     MediaFormat,
     NodeSnapshot,
@@ -29,8 +30,9 @@ PORT = 4011
 
 
 @pytest.fixture(autouse=True)
-def enable_uma(enable_custom_integrations) -> None:
-    """Load Uma from custom_components."""
+async def enable_uma(hass: HomeAssistant, enable_custom_integrations) -> None:
+    """Load Uma and the core entity exposure registry used by Assist."""
+    assert await async_setup_component(hass, "homeassistant", {})
 
 
 @pytest.fixture

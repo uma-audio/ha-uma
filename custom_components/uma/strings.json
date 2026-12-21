@@ -25,6 +25,11 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "microphone_privacy": {
+        "name": "Microphone privacy"
+      }
+    },
     "sensor": {
       "esp32_temperature": {
         "name": "ESP32 temperature"
