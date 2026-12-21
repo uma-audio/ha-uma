@@ -1,5 +1,6 @@
 """Test Uma setup through manual addresses and Home Assistant discovery."""
 
+from fnmatch import fnmatchcase
 from ipaddress import IPv4Address, IPv6Address
 
 import pytest
@@ -7,6 +8,7 @@ from homeassistant.config_entries import SOURCE_USER, SOURCE_ZEROCONF
 from homeassistant.const import CONF_CLIENT_ID, CONF_HOST, CONF_PORT
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
+from homeassistant.loader import async_get_zeroconf
 from py_uma import AckStatus, CommandRejected, Endpoint, NodeUnavailable
 
 from custom_components.uma.const import DOMAIN
@@ -72,9 +74,17 @@ async def test_user(hass, client, snapshot, updates):
     await hass.async_block_till_done()
 
 
-async def test_discovery(hass, client, snapshot, updates):
+@pytest.mark.parametrize("version", ["3", "4"])
+async def test_discovery(hass, client, snapshot, updates, version):
     """Verify the advertised sender and control port before asking for confirmation."""
-    result = await discover(hass, ctl="4567")
+    services = await async_get_zeroconf(hass)
+    assert any(
+        item["domain"] == DOMAIN
+        and item["properties"]["cv"] == "1"
+        and fnmatchcase(version, item["properties"]["v"])
+        for item in services["_conductor._udp.local."]
+    )
+    result = await discover(hass, v=version, ctl="4567")
     assert result["step_id"] == "discovery_confirm"
     client.connect.assert_awaited_once_with(
         Endpoint(HOST, 4567), expected_node_id=NODE_ID
@@ -93,6 +103,8 @@ async def test_discovery(hass, client, snapshot, updates):
     "properties",
     [
         {"v": "2"},
+        {"v": "5"},
+        {"v": "4", "cv": "2"},
         {"cv": "0"},
         {"ctl": None},
         {"ctl": "65536"},

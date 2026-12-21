@@ -18,7 +18,7 @@
   "zeroconf": [
     {
       "type": "_conductor._udp.local.",
-      "properties": {"v": "3", "cv": "1"}
+      "properties": {"v": "[34]", "cv": "1"}
     }
   ]
 }

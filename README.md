@@ -13,7 +13,8 @@ travel unencrypted.
 
 ## Setup
 
-Uma requires Home Assistant 2026.10 or later.
+Uma requires Home Assistant 2026.10 or later. Automatic discovery supports
+Conductor audio v3 and v4 with control v1.
 
 1. Use the badge below to add `uma-audio/ha-uma` as a custom Marketplace
    repository and download Uma. For a manual install, copy

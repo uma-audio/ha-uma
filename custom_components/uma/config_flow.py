@@ -30,7 +30,7 @@ def _control_endpoint(properties: dict[str, Any]) -> tuple[int, int] | None:
     identity = properties.get("id")
     control = properties.get("ctl")
     if (
-        properties.get("v") != "3"
+        properties.get("v") not in ("3", "4")
         or properties.get("cv") != "1"
         or not isinstance(identity, str)
         or not re.fullmatch(r"[a-fA-F0-9]{16}", identity)
