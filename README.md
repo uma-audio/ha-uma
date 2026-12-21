@@ -70,6 +70,18 @@ python -m ruff format --check .
 python -m pytest
 ```
 
+To test on Home Assistant OS, enable SSH access in the **Terminal & SSH** app.
+With Bash, `ssh` and `tar` installed locally, run either command to replace
+`custom_components/uma` with your working copy, including uncommitted changes.
+
+```sh
+./scripts/install-haos.sh root@homeassistant.local
+./scripts/install-haos.sh --restart -p 2222 root@homeassistant.local
+```
+
+SSH aliases work too. Restart Home Assistant manually unless you use
+`--restart`, which runs `ha core restart` after installation.
+
 ## Release
 
 Set `version` in [manifest.json](custom_components/uma/manifest.json) to
