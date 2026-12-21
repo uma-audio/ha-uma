@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/uma-dark.webp">
+  <img src="docs/uma-light.webp" alt="Uma">
+</picture>
+
 # Uma for Home Assistant
 
 This repository is the starting point for local control of Uma speakers in
