@@ -5,14 +5,22 @@
   "codeowners": ["@ClemensElflein"],
   "config_flow": true,
   "connectivity": ["network"],
-  "dependencies": ["ffmpeg", "http", "media_player", "media_source"],
+  "dependencies": [
+    "assist_pipeline",
+    "assist_satellite",
+    "ffmpeg",
+    "http",
+    "media_player",
+    "media_source",
+    "tts"
+  ],
   "documentation": "https://github.com/uma-audio/ha-uma",
   "integration_type": "device",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/uma-audio/ha-uma/issues",
   "loggers": ["py_uma"],
   "requirements": [
-    "py-uma@https://github.com/uma-audio/py-uma/archive/c98e6e6e028c95307be311cc1be3d214fd7aba2f.zip"
+    "py-uma@https://github.com/uma-audio/py-uma/archive/fcd81562c8cce6cc52cc922de99f56608062449a.zip"
   ],
   "version": "0.1.0",
   "zeroconf": [

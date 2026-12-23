@@ -54,6 +54,29 @@ of up to 1,200 bytes, add `extra: {bypass_proxy: true}` under `data`. Use
 48 kHz, 16-bit stereo FLAC or PCM WAV for music and 48 kHz, 16-bit mono
 PCM WAV for announcements.
 
+## Voice control
+
+On a speaker with a microphone panel, say **Hey Jarvis** to start Assist.
+Set up speech-to-text and text-to-speech in Home Assistant's preferred
+voice assistant. The speaker detects the wake word locally. Home Assistant
+receives speech only after accepting the wake, then plays its reply as an
+announcement on that speaker. Voice audio travels unencrypted on your LAN.
+
+To start Assist from an automation without saying the wake word, target the
+speaker's Assist satellite. The action waits up to two seconds for the
+speaker to confirm the wake. A rejection or timeout fails the action.
+
+```yaml
+action: uma.request_voice_input
+target:
+  entity_id: assist_satellite.kitchen
+```
+
+The read-only **Microphone privacy** sensor is on when the physical switch
+mutes the microphones. Assist is unavailable while privacy is on or the switch
+reading is missing. Changing to private also cancels a running conversation.
+Only one voice client can subscribe to each speaker at a time.
+
 ## Sensors and controls
 
 Uma discovers sensors and controls from the speaker's hardware catalog.
