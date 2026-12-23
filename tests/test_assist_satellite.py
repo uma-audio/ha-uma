@@ -5,11 +5,13 @@ from dataclasses import replace
 from unittest.mock import Mock, patch
 
 import pytest
+from homeassistant.components import tts
 from homeassistant.components.assist_pipeline import (
     PipelineEvent,
     PipelineEventType,
     PipelineStage,
 )
+from homeassistant.components.assist_satellite import AssistSatelliteEntityFeature
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
 from homeassistant.exceptions import HomeAssistantError
 from py_uma import (
@@ -22,6 +24,9 @@ from py_uma import (
     NodeUnavailable,
     VoiceRun,
 )
+from yarl import URL
+
+from custom_components.uma.media import DATA_PROXY
 
 from .conftest import NODE_ID
 
@@ -75,6 +80,21 @@ def wake():
 async def request_voice_input(hass):
     await hass.services.async_call(
         "uma", "request_voice_input", target={"entity_id": SATELLITE}, blocking=True
+    )
+
+
+async def ask_question(hass, **options):
+    return await hass.services.async_call(
+        "assist_satellite",
+        "ask_question",
+        {
+            "entity_id": SATELLITE,
+            "question_media_id": "https://example.org/question.mp3",
+            "preannounce": False,
+            **options,
+        },
+        blocking=True,
+        return_response=True,
     )
 
 
@@ -192,6 +212,240 @@ async def test_request_failure_does_not_start_assist(
         pipeline.assert_not_called()
     assert hass.states.get(SATELLITE).state == "idle"
     client.request_voice_input.assert_awaited_once_with(NODE_ID)
+
+
+async def test_start_conversation(hass, setup_speaker, panel, client, wakes):
+    """Finish the chime and TTS before passing the reply to the conversation agent."""
+    hass.config.internal_url = "http://ha.example:8123"
+    await setup_speaker(panel)
+    assert (
+        hass.states.get(SATELLITE).attributes["supported_features"]
+        & AssistSatelliteEntityFeature.START_CONVERSATION
+    )
+    run = wake()
+    run.wake_word = ""
+    proxy = hass.data[DATA_PROXY]
+    finished = []
+
+    async def status(operation):
+        assert operation.kind is MediaKind.ANNOUNCEMENT
+        url = URL(client.announce.await_args.args[1])
+        assert url.path.startswith("/api/uma/media/") and "authSig" in url.query
+        client.announce.assert_awaited_with(
+            NODE_ID, str(url), operation_id=operation.operation_id
+        )
+        finished.append(operation)
+        return MediaStatus(operation, MediaState.FINISHED, 24000)
+
+    async def request(node_id):
+        assert node_id == NODE_ID
+        assert len(finished) == 2 and finished[0] != finished[1]
+        wakes.put_nowait(run)
+
+    client.media_status.side_effect = status
+    client.request_voice_input.side_effect = request
+    stream = Mock(url="/api/tts_proxy/prompt.wav", token="prompt")
+    with (
+        patch("homeassistant.components.assist_satellite.entity.async_get_pipeline"),
+        patch.object(tts, "async_resolve_engine", return_value="tts.test"),
+        patch.object(tts, "async_create_stream", return_value=stream),
+        patch.object(
+            tts, "generate_media_source_id", return_value="media-source://tts/test"
+        ),
+        patch.object(proxy, "prepare", wraps=proxy.prepare) as prepare,
+        patch(PIPELINE) as pipeline,
+    ):
+        await hass.services.async_call(
+            "assist_satellite",
+            "start_conversation",
+            {"start_message": "Turn off the lights?", "extra_system_prompt": "Kitchen"},
+            target={"entity_id": SATELLITE},
+            blocking=True,
+        )
+        await asyncio.wait_for(wakes.join(), 2)
+
+    stream.async_set_message.assert_called_once_with("Turn off the lights?")
+    assert [URL(call.args[2]).path for call in prepare.call_args_list] == [
+        "/api/assist_satellite/static/preannounce.mp3",
+        "/api/tts_proxy/prompt.wav",
+    ]
+    assert not proxy._streams
+    client.request_voice_input.assert_awaited_once_with(NODE_ID)
+    pipeline.assert_awaited_once()
+    assert pipeline.await_args.kwargs["conversation_extra_system_prompt"] == "Kitchen"
+    assert pipeline.await_args.kwargs["end_stage"] is PipelineStage.TTS
+
+
+async def test_ask_question(hass, setup_speaker, panel, client, wakes):
+    """Home Assistant uses the requested wake for transcription and answer matching."""
+    hass.config.internal_url = "http://ha.example:8123"
+    await setup_speaker(panel)
+    run = wake()
+    run.wake_word = ""
+
+    async def pipeline(hass, *, event_callback, stt_stream, **kwargs):
+        assert kwargs["start_stage"] is kwargs["end_stage"] is PipelineStage.STT
+        assert kwargs["wake_word_phrase"] is None
+        await anext(stt_stream)
+        event_callback(PipelineEvent(PipelineEventType.STT_START))
+        event_callback(
+            PipelineEvent(PipelineEventType.STT_END, {"stt_output": {"text": "yes"}})
+        )
+        event_callback(PipelineEvent(PipelineEventType.RUN_END))
+
+    client.media_status.side_effect = lambda op: MediaStatus(
+        op, MediaState.FINISHED, 24000
+    )
+    client.request_voice_input.side_effect = lambda node_id: wakes.put_nowait(run)
+    with patch(PIPELINE, pipeline):
+        answer = await asyncio.wait_for(
+            ask_question(hass, answers=[{"id": "confirm", "sentences": ["yes"]}]), 2
+        )
+        await asyncio.wait_for(wakes.join(), 2)
+    assert answer == {"id": "confirm", "sentence": "yes", "slots": {}}
+    client.announce.assert_awaited_once()
+    client.request_voice_input.assert_awaited_once_with(NODE_ID)
+    run.stop.assert_called_once()
+    assert hass.states.get(SATELLITE).state == "idle"
+
+
+@pytest.mark.parametrize("state", [MediaState.FAILED, MediaState.CANCELLED])
+async def test_prompt_failed(hass, setup_speaker, panel, client, wakes, state):
+    hass.config.internal_url = "http://ha.example:8123"
+    await setup_speaker(panel)
+    client.media_status.side_effect = lambda op: MediaStatus(op, state, 0)
+    with pytest.raises(HomeAssistantError, match=state.value):
+        await ask_question(hass, preannounce=True)
+    client.announce.assert_awaited_once()
+    client.request_voice_input.assert_not_called()
+    assert not hass.data[DATA_PROXY]._streams
+
+
+async def test_privacy_during_prompt(
+    hass, setup_speaker, panel, client, updates, wakes
+):
+    hass.config.internal_url = "http://ha.example:8123"
+    await setup_speaker(panel)
+    playing = asyncio.Event()
+
+    async def status(operation):
+        playing.set()
+        await asyncio.Future()
+
+    client.media_status.side_effect = status
+    question = asyncio.create_task(ask_question(hass))
+    await asyncio.wait_for(playing.wait(), 2)
+    with patch(PIPELINE) as pipeline:
+        wakes.put_nowait(wake())
+        await asyncio.wait_for(wakes.join(), 2)
+        pipeline.assert_not_called()
+    updates.put_nowait(replace(panel, microphone_privacy=True))
+    with pytest.raises(HomeAssistantError):
+        await asyncio.wait_for(question, 2)
+    client.stop_media.assert_awaited_once_with(client.media_status.call_args.args[0])
+    client.request_voice_input.assert_not_called()
+    assert not hass.data[DATA_PROXY]._streams
+
+
+async def test_privacy_during_answer(
+    hass, setup_speaker, panel, client, updates, wakes
+):
+    """An abort before the pipeline sends RUN_END must release the question action."""
+    hass.config.internal_url = "http://ha.example:8123"
+    await setup_speaker(panel)
+    run = wake()
+    run.wake_word = ""
+
+    async def pipeline(hass, *, event_callback, **kwargs):
+        event_callback(PipelineEvent(PipelineEventType.STT_START))
+        updates.put_nowait(replace(panel, microphone_privacy=True))
+        await asyncio.Future()
+
+    client.media_status.side_effect = lambda op: MediaStatus(
+        op, MediaState.FINISHED, 24000
+    )
+    client.request_voice_input.side_effect = lambda node_id: wakes.put_nowait(run)
+    with patch(PIPELINE, pipeline), pytest.raises(HomeAssistantError):
+        await asyncio.wait_for(ask_question(hass), 2)
+    assert hass.states.get(SATELLITE).state == STATE_UNAVAILABLE
+
+
+async def test_cancel_question_during_answer(hass, setup_speaker, panel, client, wakes):
+    """Cancelling the question stops its microphone and leaves the listener ready."""
+    hass.config.internal_url = "http://ha.example:8123"
+    await setup_speaker(panel)
+    run = wake()
+    run.wake_word = ""
+    listening = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def pipeline(hass, *, event_callback, stt_stream, **kwargs):
+        assert kwargs["end_stage"] is PipelineStage.STT
+        event_callback(PipelineEvent(PipelineEventType.STT_START))
+        await anext(stt_stream)
+        listening.set()
+        try:
+            await asyncio.Future()
+        finally:
+            cancelled.set()
+
+    client.media_status.side_effect = lambda op: MediaStatus(
+        op, MediaState.FINISHED, 24000
+    )
+    client.request_voice_input.side_effect = lambda node_id: wakes.put_nowait(run)
+    with patch(PIPELINE, pipeline):
+        action = asyncio.create_task(ask_question(hass))
+        await asyncio.wait_for(listening.wait(), 2)
+        action.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await action
+        await asyncio.wait_for(wakes.join(), 2)
+    assert cancelled.is_set()
+    run.stop.assert_called_once()
+
+    with patch(PIPELINE) as next_pipeline:
+        wakes.put_nowait(wake())
+        await asyncio.wait_for(wakes.join(), 2)
+    assert next_pipeline.await_args.kwargs["end_stage"] is PipelineStage.TTS
+    client.listen_voice.assert_awaited_once()
+
+
+async def test_cancelled_prompt_does_not_affect_local_wake(
+    hass, setup_speaker, panel, client, wakes
+):
+    hass.config.internal_url = "http://ha.example:8123"
+    await setup_speaker(panel)
+    playing = asyncio.Event()
+
+    async def status(operation):
+        playing.set()
+        await asyncio.Future()
+
+    client.media_status.side_effect = status
+    with patch("homeassistant.components.assist_satellite.entity.async_get_pipeline"):
+        action = asyncio.create_task(
+            hass.services.async_call(
+                "assist_satellite",
+                "start_conversation",
+                {
+                    "start_media_id": "https://example.org/prompt.mp3",
+                    "extra_system_prompt": "Kitchen",
+                },
+                target={"entity_id": SATELLITE},
+                blocking=True,
+            )
+        )
+        await asyncio.wait_for(playing.wait(), 2)
+        action.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await action
+
+    client.stop_media.assert_awaited_once_with(client.media_status.call_args.args[0])
+    client.request_voice_input.assert_not_called()
+    with patch(PIPELINE) as pipeline:
+        wakes.put_nowait(wake())
+        await asyncio.wait_for(wakes.join(), 2)
+    assert pipeline.await_args.kwargs["conversation_extra_system_prompt"] is None
 
 
 @pytest.mark.parametrize("cause", ["private", "unavailable", "unload"])

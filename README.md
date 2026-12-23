@@ -72,6 +72,33 @@ target:
   entity_id: assist_satellite.kitchen
 ```
 
+Use either of these Home Assistant actions to have Uma speak first.
+Uma plays the optional chime and the prompt, then listens for your reply.
+Set `preannounce: false` under `data` to skip the chime.
+
+[Start conversation](https://www.home-assistant.io/actions/assist_satellite.start_conversation/)
+passes your reply to the conversation agent. This requires an agent that
+supports follow-up questions. Home Assistant's built-in agent cannot start conversations.
+
+```yaml
+action: assist_satellite.start_conversation
+target:
+  entity_id: assist_satellite.kitchen
+data:
+  start_message: "The kitchen lights are still on. Should I turn them off?"
+```
+
+[Ask question](https://www.home-assistant.io/actions/assist_satellite.ask_question/)
+returns your transcribed reply to the automation in `answer.sentence`.
+
+```yaml
+action: assist_satellite.ask_question
+data:
+  entity_id: assist_satellite.kitchen
+  question: "What music would you like to hear?"
+response_variable: answer
+```
+
 The read-only **Microphone privacy** sensor is on when the physical switch
 mutes the microphones. Assist is unavailable while privacy is on or the switch
 reading is missing. Changing to private also cancels a running conversation.

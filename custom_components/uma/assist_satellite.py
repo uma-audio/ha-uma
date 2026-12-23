@@ -8,9 +8,12 @@ from uuid import uuid4
 from homeassistant.components import tts
 from homeassistant.components.assist_pipeline import PipelineEvent, PipelineEventType
 from homeassistant.components.assist_satellite import (
+    AssistSatelliteAnnouncement,
     AssistSatelliteConfiguration,
     AssistSatelliteEntity,
+    AssistSatelliteEntityFeature,
     AssistSatelliteWakeWord,
+    SatelliteBusyError,
 )
 from homeassistant.components.media_player import async_process_play_media_url
 from homeassistant.core import HomeAssistant, callback
@@ -21,6 +24,7 @@ from py_uma import MediaKind, MediaOperation, MediaState, UmaError, VoiceRun
 from .coordinator import UmaConfigEntry, UmaCoordinator
 from .entity import UmaEntity
 from .features import async_setup_when
+from .media import DATA_PROXY, MediaSlot
 
 PARALLEL_UPDATES = 0
 _LOGGER = logging.getLogger(__name__)
@@ -44,6 +48,7 @@ class UmaSatellite(UmaEntity, AssistSatelliteEntity):
     """One subscription to the speaker's voice stream."""
 
     _attr_name = None
+    _attr_supported_features = AssistSatelliteEntityFeature.START_CONVERSATION
 
     def __init__(self, coordinator: UmaCoordinator) -> None:
         super().__init__(coordinator, "assist")
@@ -55,6 +60,7 @@ class UmaSatellite(UmaEntity, AssistSatelliteEntity):
         }
         self._listener: asyncio.Task[None] | None = None
         self._connected = False
+        self._prompt: asyncio.Task[None] | None = None
         self._run: VoiceRun | None = None
         self._reply: str | None = None
 
@@ -120,34 +126,112 @@ class UmaSatellite(UmaEntity, AssistSatelliteEntity):
                     delay = 5
                     self._connected = False
                     self.async_write_ha_state()
+                    if self._prompt is not None:
+                        self._prompt.cancel()
+                        await asyncio.wait([self._prompt])
+                    self._end_unanswered_question()
             await asyncio.sleep(delay)
             delay = min(delay * 2, 60)
+
+    @callback
+    def _end_unanswered_question(self) -> None:
+        # A speaker abort can cancel the pipeline before HA emits RUN_END.
+        if (answer := self._ask_question_future) is not None and not answer.done():
+            answer.set_result(None)
+
+    async def async_start_conversation(
+        self, start_announcement: AssistSatelliteAnnouncement
+    ) -> None:
+        """Play the prompt for either satellite action, then wake the speaker."""
+        if not self.available:
+            raise HomeAssistantError("Uma voice input is unavailable")
+        if self._run is not None or self._prompt is not None:
+            raise SatelliteBusyError
+
+        self._prompt = self.hass.async_create_background_task(
+            self._play_prompt(start_announcement), f"Uma prompt {self.entity_id}"
+        )
+        try:
+            try:
+                await self.async_command(self._prompt)
+            finally:
+                self._prompt = None
+            await self.async_request_voice_input()
+        except asyncio.CancelledError:
+            if (task := asyncio.current_task()) and task.cancelling():
+                # HA clears the pending conversation on errors, but not cancellation.
+                if self._ask_question_future is None:
+                    self._conversation_id = self._extra_system_prompt = None
+                raise
+            raise HomeAssistantError("Uma voice input disconnected") from None
+
+    async def _play_prompt(self, announcement: AssistSatelliteAnnouncement) -> None:
+        """Convert the optional chime and the resolved prompt for local playback."""
+        proxy = self.hass.data[DATA_PROXY]
+        slot = MediaSlot(announcement=True)
+        try:
+            for url in (announcement.preannounce_media_id, announcement.media_id):
+                if url is None:
+                    continue
+                with proxy.prepare(
+                    slot, self.coordinator.data.catalog.info, url, bypass=False
+                ) as playable:
+                    await self._play_announcement(playable)
+        finally:
+            proxy.stop(slot)
 
     async def async_request_voice_input(self) -> None:
         """Ask the speaker to wake on the existing subscription."""
         if not self.available:
             raise HomeAssistantError("Uma voice input is unavailable")
+        if self._prompt is not None:
+            raise SatelliteBusyError
         await self.async_command(
             self.coordinator.client.request_voice_input(self.coordinator.node_id)
         )
 
     async def _on_wake(self, run: VoiceRun) -> None:
-        if not self.available:
+        if not self.available or self._prompt is not None:
             return
         self._run = run
         self._reply = None
         try:
+            if (answer := self._ask_question_future) is not None:
+                await self._listen_for_answer(run, answer)
+                return
             await self.async_accept_pipeline_from_satellite(
                 audio_stream=run.audio(), wake_word_phrase=run.wake_word or None
             )
             if self._reply and self.available:
-                await self._play_reply(self._reply)
+                await self._play_announcement(
+                    async_process_play_media_url(self.hass, self._reply)
+                )
         except HomeAssistantError, OSError, UmaError, ValueError:
             _LOGGER.warning("Assist run failed on %s", self.entity_id)
         finally:
+            self._end_unanswered_question()
             self._run = None
             self._reply = None
             self.tts_response_finished()
+
+    async def _listen_for_answer(
+        self, run: VoiceRun, answer: asyncio.Future[str | None]
+    ) -> None:
+        """Stop this capture if the automation cancels its question."""
+        pipeline = self.hass.async_create_background_task(
+            self.async_accept_pipeline_from_satellite(audio_stream=run.audio()),
+            f"Uma answer {self.entity_id}",
+        )
+        try:
+            await asyncio.wait((pipeline, answer), return_when=asyncio.FIRST_COMPLETED)
+            if answer.cancelled():
+                run.stop()
+                return
+            await pipeline
+        finally:
+            if not pipeline.done():
+                pipeline.cancel()
+                await asyncio.wait([pipeline])
 
     @callback
     def on_pipeline_event(self, event: PipelineEvent) -> None:
@@ -169,10 +253,9 @@ class UmaSatellite(UmaEntity, AssistSatelliteEntity):
         ):
             self._reply = output["url"]
 
-    async def _play_reply(self, path: str) -> None:
+    async def _play_announcement(self, url: str) -> None:
         """Wait for this physical speaker's announcement to finish."""
         client = self.coordinator.client
-        url = async_process_play_media_url(self.hass, path)
         # Keep a handle even if cancellation races the announcement acknowledgment.
         operation = MediaOperation(
             self.coordinator.node_id, uuid4().hex, MediaKind.ANNOUNCEMENT
@@ -185,14 +268,14 @@ class UmaSatellite(UmaEntity, AssistSatelliteEntity):
                 while True:
                     status = await client.media_status(operation)
                     if status.state.terminal:
-                        if status.state is not MediaState.FINISHED:
-                            _LOGGER.warning("Uma Assist reply %s", status.state.value)
-                        return
+                        break
                     await asyncio.sleep(0.25)
         except BaseException:
             with suppress(UmaError, OSError):
                 await client.stop_media(operation)
             raise
+        if status.state is not MediaState.FINISHED:
+            raise HomeAssistantError(f"Uma announcement {status.state.value}")
 
     @callback
     def async_get_configuration(self) -> AssistSatelliteConfiguration:
